@@ -27,6 +27,7 @@ import socket
 import re 
 import requests
 import urlparse
+import threading
 from core.lib import http
 from core.lib import parser 
 from core.lib import colors 
@@ -36,6 +37,8 @@ from core.recon import bing
 from core.recon import pgp
 from core.recon import yahoo
 from core.recon import netcraft
+from requests.packages.urllib3.exceptions import InsecureRequestWarning
+
 
 class Infoga(object):
 	color = colors.colors()
@@ -82,7 +85,7 @@ class Infoga(object):
 				self.printf.plus("Email: %s"%(allemail[x]))
 				data = {'lang':'en'}
 				data['email'] = allemail[x]
-				req = requests.packages.urllib3.disable_warnings()
+				req = requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
 				req = requests.post("http://mailtester.com/testmail.php",data=data,verify=False)
 				regex = re.compile("[0-9]+(?:\.[0-9]+){3}")
 				ip = regex.findall(req.content)
@@ -91,7 +94,7 @@ class Infoga(object):
 					if e not in new:
 						new.append(e)
 				for s in range(len(new)):
-					req = requests.packages.urllib3.disable_warnings()
+					req = requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
 					req = requests.get("https://api.shodan.io/shodan/host/"+new[s]+"?key=UNmOjxeFS2mPA3kmzm1sZwC0XjaTTksy",verify=False)
 					jso = json.loads(req.content,"utf-8")
 					try:
@@ -152,7 +155,7 @@ class Infoga(object):
 		try:
 			data = {'lang':'en'}
 			data['email'] = email 
-			req = requests.packages.urllib3.disable_warnings()
+			req = requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
 			req = requests.post("http://mailtester.com/testmail.php",data=data,verify=False)
 			regex = re.compile("[0-9]+(?:\.[0-9]+){3}")
 			ip = regex.findall(req.content)
@@ -162,7 +165,7 @@ class Infoga(object):
 					new.append(e)
 			self.printf.plus("Email: %s"%email)
 			for s in range(len(new)):
-				req = requests.packages.urllib3.disable_warnings()
+				req = requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
 				req = requests.get("https://api.shodan.io/shodan/host/"+new[s]+"?key=UNmOjxeFS2mPA3kmzm1sZwC0XjaTTksy",verify=False)
 				jso = json.loads(req.content)
 				try:
@@ -265,10 +268,37 @@ class Infoga(object):
 		self.allemail.extend(emails)
 
 	def all(self):
-		self.google()
-		self.bing()
-		self.yahoo()
-		self.pgp()
+		searches = (
+			("google", google.google),
+			("bing", bing.bing),
+			("yahoo", yahoo.yahoo),
+			("pgp", pgp.pgp),
+		)
+		results = {}
+
+		def run_search(name, search_class):
+			try:
+				search = search_class(self.target)
+				search.process()
+				results[name] = search.getemail()
+			except Exception:
+				results[name] = []
+
+		threads = []
+		for name, search_class in searches:
+			thread = threading.Thread(
+				target=run_search,
+				args=(name, search_class)
+			)
+			thread.start()
+			threads.append(thread)
+
+		for thread in threads:
+			thread.join()
+
+		for name, search_class in searches:
+			emails = results.get(name, [])
+			self.allemail.extend(emails)
 
 if __name__ == "__main__":
 	try:
