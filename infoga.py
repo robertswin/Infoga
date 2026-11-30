@@ -27,6 +27,7 @@ import socket
 import re 
 import requests
 import urlparse
+import threading
 from core.lib import http
 from core.lib import parser 
 from core.lib import colors 
@@ -267,10 +268,37 @@ class Infoga(object):
 		self.allemail.extend(emails)
 
 	def all(self):
-		self.google()
-		self.bing()
-		self.yahoo()
-		self.pgp()
+		searches = (
+			("google", google.google),
+			("bing", bing.bing),
+			("yahoo", yahoo.yahoo),
+			("pgp", pgp.pgp),
+		)
+		results = {}
+
+		def run_search(name, search_class):
+			try:
+				search = search_class(self.target)
+				search.process()
+				results[name] = search.getemail()
+			except Exception:
+				results[name] = []
+
+		threads = []
+		for name, search_class in searches:
+			thread = threading.Thread(
+				target=run_search,
+				args=(name, search_class)
+			)
+			thread.start()
+			threads.append(thread)
+
+		for thread in threads:
+			thread.join()
+
+		for name, search_class in searches:
+			emails = results.get(name, [])
+			self.allemail.extend(emails)
 
 if __name__ == "__main__":
 	try:
